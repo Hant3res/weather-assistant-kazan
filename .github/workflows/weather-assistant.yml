@@ -1,0 +1,122 @@
+name: 🌤️ Погодный ассистент Казань
+
+on:
+  schedule:
+    # Каждый день в 8:00 утра (для теста можно чаще)
+    - cron: '0 8 * * *'
+  workflow_dispatch:  # Ручной запуск
+  push:  # При изменении кода
+
+jobs:
+  send-weather-report:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: 📥 Загружаем репозиторий
+        uses: actions/checkout@v4
+      
+      - name: 🎲 Генерируем тестовые данные погоды
+        id: generate_weather
+        run: |
+          # Случайная температура от -15 до +25 (как в Казани)
+          TEMP=$(( -15 + RANDOM % 41 ))
+          
+          # Случайная погода
+          WEATHER_TYPES=("ясно ☀️" "облачно ☁️" "небольшой дождь 🌦️" "снег ❄️" "туман 🌫️" "пасмурно ⛅")
+          WEATHER=${WEATHER_TYPES[$RANDOM % ${#WEATHER_TYPES[@]}]}
+          
+          # Случайная влажность
+          HUMIDITY=$(( 30 + RANDOM % 71 ))  # 30-100%
+          
+          # Случайный ветер
+          WIND=$(( 1 + RANDOM % 20 ))  # 1-20 м/с
+          
+          # Давление
+          PRESSURE=$(( 730 + RANDOM % 41 ))  # 730-770 мм
+          
+          # Ощущаемая температура (чуть отличается)
+          FEELS_LIKE=$(( TEMP - 2 + RANDOM % 5 ))
+          
+          echo "temp=$TEMP" >> $GITHUB_OUTPUT
+          echo "weather=$WEATHER" >> $GITHUB_OUTPUT
+          echo "humidity=$HUMIDITY" >> $GITHUB_OUTPUT
+          echo "wind=$WIND" >> $GITHUB_OUTPUT
+          echo "pressure=$PRESSURE" >> $GITHUB_OUTPUT
+          echo "feels_like=$FEELS_LIKE" >> $GITHUB_OUTPUT
+          
+          echo "🌤️ Сгенерированы тестовые данные для Казани"
+      
+      - name: 👕 Определяем рекомендации по одежде
+        id: get_recommendations
+        run: |
+          TEMP=${{ steps.generate_weather.outputs.temp }}
+          
+          if [ $TEMP -ge 20 ]; then
+            echo "clothing=👕 Футболка, 🩳 шорты, 🧢 кепка, 😎 солнечные очки" >> $GITHUB_OUTPUT
+            echo "temp_text=Жарко" >> $GITHUB_OUTPUT
+            echo "emoji=🔥" >> $GITHUB_OUTPUT
+          elif [ $TEMP -ge 10 ]; then
+            echo "clothing=👔 Рубашка, 👖 джинсы, 🧥 легкая куртка" >> $GITHUB_OUTPUT
+            echo "temp_text=Тепло" >> $GITHUB_OUTPUT
+            echo "emoji=🌤️" >> $GITHUB_OUTPUT
+          elif [ $TEMP -ge 0 ]; then
+            echo "clothing=🧥 Куртка, 👖 брюки, 🧣 шарф" >> $GITHUB_OUTPUT
+            echo "temp_text=Прохладно" >> $GITHUB_OUTPUT
+            echo "emoji=⛅" >> $GITHUB_OUTPUT
+          elif [ $TEMP -ge -10 ]; then
+            echo "clothing=🧥 Теплая куртка, 🧤 перчатки, 🧣 шарф, 🧢 шапка" >> $GITHUB_OUTPUT
+            echo "temp_text=Холодно" >> $GITHUB_OUTPUT
+            echo "emoji=❄️" >> $GITHUB_OUTPUT
+          else
+            echo "clothing=🧥 Пуховик, 🧤 варежки, 🧣 шарф, 🧢 теплая шапка" >> $GITHUB_OUTPUT
+            echo "temp_text=Очень холодно" >> $GITHUB_OUTPUT
+            echo "emoji=🥶" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: 🎯 Генерируем совет на день
+        id: get_advice
+        run: |
+          WEATHER="${{ steps.generate_weather.outputs.weather }}"
+          
+          if [[ $WEATHER == *"ясно"* ]] || [[ $WEATHER == *"☀️"* ]]; then
+            echo "advice=Отличный день для прогулки по Кремлю или набережной Казанки! 🌅" >> $GITHUB_OUTPUT
+          elif [[ $WEATHER == *"дождь"* ]] || [[ $WEATHER == *"🌦️"* ]]; then
+            echo "advice=Можно посетить музеи: Эрмитаж-Казань или Музей естественной истории 🏛️" >> $GITHUB_OUTPUT
+          elif [[ $WEATHER == *"снег"* ]] || [[ $WEATHER == *"❄️"* ]]; then
+            echo "advice=Отлично подходит для зимних прогулок в парке Кырлай или катания на коньках ⛸️" >> $GITHUB_OUTPUT
+          elif [[ $WEATHER == *"туман"* ]] || [[ $WEATHER == *"🌫️"* ]]; then
+            echo "advice=Будьте осторожны на дорогах. Можно посетить торговые центры 🛍️" >> $GITHUB_OUTPUT
+          else
+            echo "advice=Хороший день для учебы или посещения библиотеки 📚" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: 📨 Отправляем прогноз в Telegram
+        uses: appleboy/telegram-action@master
+        with:
+          to: ${{ secrets.TELEGRAM_CHAT_ID }}
+          token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          message: |
+            ${{ steps.get_recommendations.outputs.emoji }} *ПОГОДА В КАЗАНИ*
+            
+            📅 *Дата:* $(date +"%d.%m.%Y")
+            🕐 *Время:* $(date +"%H:%M")
+            
+            🌡️ *Температура:* ${{ steps.generate_weather.outputs.temp }}°C
+            🤔 *Ощущается как:* ${{ steps.generate_weather.outputs.feels_like }}°C
+            ☁️ *Погода:* ${{ steps.generate_weather.outputs.weather }}
+            💨 *Ветер:* ${{ steps.generate_weather.outputs.wind }} м/с
+            💧 *Влажность:* ${{ steps.generate_weather.outputs.humidity }}%
+            📊 *Давление:* ${{ steps.generate_weather.outputs.pressure }} мм рт.ст.
+            
+            👕 *${{ steps.get_recommendations.outputs.temp_text }}! Что надеть:*
+            ${{ steps.get_recommendations.outputs.clothing }}
+            
+            🎯 *Совет на день:*
+            ${{ steps.get_advice.outputs.advice }}
+            
+            📌 *Прогноз обновляется ежедневно в 8:00*
+            
+            🏙️ *Казань - город студентов!*
+            Удачи в учебе! 🎓
+            
+            ⚠️ *Это тестовые данные для лабораторной работы*
